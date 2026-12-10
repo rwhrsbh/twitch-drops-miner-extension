@@ -69,6 +69,7 @@ function clientMock() {
       return [{ login: "alice", channelId: "1", broadcastId: "b1", viewers: 10, game: rust }];
     },
     gameSlug: (game) => game?.slug || String(game?.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
+    getStreams: async () => new Map(),
     getStream: async (_auth, login) => ({ login, channelId: "1", broadcastId: "b1", viewers: 10, title: "", game: streamGame }),
     channelCampaignIds: async () => new Set(["c1"]),
     channelHasDrops: async () => true,
@@ -293,6 +294,7 @@ test("general drops: the first game has no streams — the miner moves on to the
       calls.push({ what: "directory", slug });
       return slug === "old-school-runescape" ? [{ login: "osrsguy", channelId: "9", broadcastId: "b9", viewers: 5, game: osrs }] : [];
     },
+    getStreams: async () => new Map(),
     getStream: async (_auth, login) => (login === "osrsguy"
       ? { login, channelId: "9", broadcastId: "b9", viewers: 5, title: "", game: osrs } : null),
   } });

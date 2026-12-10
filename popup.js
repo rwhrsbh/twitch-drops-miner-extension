@@ -1,5 +1,6 @@
 import { FEATURES } from "./lib/constants.js";
 import { resolveLang, show, t } from "./lib/i18n.js";
+import { journalPage } from "./lib/journal.js";
 
 const $ = (id) => document.getElementById(id);
 let wantedLang = "";
@@ -345,6 +346,44 @@ function fitRows(box) {
 // Остальные аккаунты Twitch, которые фармят одновременно с активным: по карточке на каждый.
 let sideFarm = {};
 let kickSideFarm = {};
+
+// Общий журнал из IndexedDB (lib/journal.js): сначала одна порция, следующие — при прокрутке вниз.
+const JOURNAL_CHUNK = 50;
+let journalLimit = JOURNAL_CHUNK;
+let journalMore = false;
+let journalRun = 0;
+
+function journalText(row) {
+  const who = row.who ? `[${row.who}] ` : "";
+  const platform = row.source === "kick" ? "Kick" : "Twitch";
+  if (!row.side) return `${who}${row.source === "kick" ? "Kick: " : ""}${show(latest?.lang, row.text)}`;
+  const what = row.channel
+    ? [row.channel, row.game].filter(Boolean).join(" · ")
+    : row.message || L(SIDE_NOTES[row.phase] || "kickIdleShort");
+  return `${who}${platform}: ${what}`;
+}
+
+async function renderJournal() {
+  const run = ++journalRun;
+  const limit = journalLimit;
+  const rows = await journalPage(limit);
+  if (run !== journalRun) return;
+  journalMore = rows.length === limit;
+  const html = rows
+    .map((row) => ({ at: row.at, text: journalText(row) }))
+    .filter((row) => !/Нет соединения/.test(row.text))
+    .map((row) => `<li><time>${clock(row.at)}</time><span>${escapeHtml(row.text)}</span></li>`)
+    .join("") || `<li><time></time><span>${L("emptyLog")}</span></li>`;
+  setHtml($("log"), html);
+}
+
+$("log").addEventListener("scroll", () => {
+  const list = $("log");
+  if (!journalMore || list.scrollTop + list.clientHeight < list.scrollHeight - 40) return;
+  journalMore = false;
+  journalLimit += JOURNAL_CHUNK;
+  renderJournal();
+});
 const SIDE_NOTES = {
   "need-login": "accountExpired",
   "no-channel": "sideNoChannel",
@@ -620,10 +659,7 @@ function render(state) {
     setHtml(queue, "");
   }
 
-  const lines = (state.log || []).filter((line) => !/нет соединения/.test(line.text));
-  $("log").innerHTML = lines.slice(0, 12).map((line) => (
-    `<li><time>${clock(line.at)}</time><span>${escapeHtml(show(state.lang, line.text))}</span></li>`
-  )).join("") || `<li><time></time><span>${L("emptyLog")}</span></li>`;
+  renderJournal();
 
   const extra = $("extra");
   const link = phaseLink(state.phase);
@@ -1222,7 +1258,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (latest && !changes.state?.newValue) render(latest);
   }
   if (changes.state?.newValue) render(changes.state.newValue);
-  if (changes.kick?.newValue) renderKick(changes.kick.newValue);
+  if (changes.kick?.newValue) {
+    renderKick(changes.kick.newValue);
+    renderJournal();
+  }
   if (changes.kickPing?.newValue) {
     kickPing = changes.kickPing.newValue;
     if (kickState) renderKick(kickState);
@@ -1254,6 +1293,7 @@ Promise.all([send({ type: "getState" }), preload]).then(([value]) => {
 Promise.all([send({ type: "getKick" }), preload]).then(([value]) => {
   renderKick(value);
   renderSideCards();
+  renderJournal();
 });
 send({ type: "getSettings" }).then((value) => {
   if (value) settings = value;
@@ -1717,11 +1757,13 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.side) {
     sideFarm = changes.side.newValue || {};
     renderSideCards();
+    renderJournal();
     if (viewedSide("twitch") && latest) render(latest);
   }
   if (changes.kickSide) {
     kickSideFarm = changes.kickSide.newValue || {};
     renderSideCards();
+    renderJournal();
     if (viewedSide("kick") && kickState) renderKick(kickState);
   }
   if (changes.kickPoints?.newValue) {
@@ -1743,8 +1785,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 send({ type: "getPoints" }).then((value) => { pointsState = value; renderPoints(); });
 send({ type: "getKickPoints" }).then((value) => { kickPointsState = value; renderPoints(); });
-send({ type: "getSide" }).then((value) => { sideFarm = value || {}; renderSideCards(); });
-send({ type: "getKickSide" }).then((value) => { kickSideFarm = value || {}; renderSideCards(); });
+send({ type: "getSide" }).then((value) => { sideFarm = value || {}; renderSideCards(); renderJournal(); });
+send({ type: "getKickSide" }).then((value) => { kickSideFarm = value || {}; renderSideCards(); renderJournal(); });
 send({ type: "getHistory" }).then((value) => { historyList = value || []; renderHistory(); });
 send({ type: "getAccounts" }).then(applyAccounts);
 

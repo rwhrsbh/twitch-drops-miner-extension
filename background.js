@@ -34,6 +34,7 @@ import {
   watchNow,
 } from "./lib/miner.js";
 import { pointsTick, readPoints, replacePoints, setPointsChannels, setPointsEnabled } from "./lib/points.js";
+import { journalPrune } from "./lib/journal.js";
 import { primeSide, readSide, sideTick, sideWatch, watchSideDrop } from "./lib/side.js";
 import { kickSideTick, readKickSide, watchKickSideDrop } from "./lib/kickside.js";
 import {
@@ -286,6 +287,7 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
+  journalPrune().catch(() => {});
   if (alarm.name === "tick") cycle();
   // Между минутными проходами: ещё один заход на плейлист канала дропа, чтобы просмотр не прерывался.
   if (alarm.name === "watch") {
