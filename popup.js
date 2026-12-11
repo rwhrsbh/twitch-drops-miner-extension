@@ -1,5 +1,5 @@
 import { FEATURES } from "./lib/constants.js";
-import { resolveLang, show, t } from "./lib/i18n.js";
+import { SIDE_NOTES, resolveLang, show, t } from "./lib/i18n.js";
 import { journalPage } from "./lib/journal.js";
 
 const $ = (id) => document.getElementById(id);
@@ -359,7 +359,7 @@ function journalText(row) {
   if (!row.side) return `${who}${row.source === "kick" ? "Kick: " : ""}${show(latest?.lang, row.text)}`;
   const what = row.channel
     ? [row.channel, row.game].filter(Boolean).join(" · ")
-    : row.message || L(SIDE_NOTES[row.phase] || "kickIdleShort");
+    : show(latest?.lang, row.message) || L(SIDE_NOTES[row.phase] || "kickIdleShort");
   return `${who}${platform}: ${what}`;
 }
 
@@ -384,18 +384,6 @@ $("log").addEventListener("scroll", () => {
   journalLimit += JOURNAL_CHUNK;
   renderJournal();
 });
-const SIDE_NOTES = {
-  "need-login": "accountExpired",
-  "no-channel": "sideNoChannel",
-  "all-claimed": "sideAllClaimed",
-  "no-campaign": "sideNoCampaign",
-  "pick-game": "sidePickGame",
-  "needs-main": "sideNeedsMain",
-  "not-linked": "sideNotLinked",
-  waiting: "sideWaiting",
-  error: "sideError",
-};
-
 function renderSideCards() {
   const box = $("duo-more");
   const cards = [];
