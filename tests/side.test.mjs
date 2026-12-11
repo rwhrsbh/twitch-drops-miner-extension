@@ -802,3 +802,31 @@ test("twitch reward: значок основного не засчитывает
     restore();
   }
 });
+
+test("twitch: клик по выполненному дропу берёт другой, как у основного", async () => {
+  await twitchReset();
+  await side.sideTick();
+  store.local.side["2"].queue = [
+    { id: "done", name: "Done", required: 60, current: 60, channels: [] },
+    { id: "open", name: "Open", required: 60, current: 5, channels: [{ login: "rusty", online: true }] },
+  ];
+  await side.watchSideDrop("2", "done");
+  assert.equal(store.local.side["2"].preferDropId, "open");
+  assert.equal(store.local.side["2"].watching.login, "rusty");
+});
+
+test("twitch: клик по дропу из настоящей очереди сразу виден и держится после прохода", async () => {
+  await twitchReset();
+  await side.sideTick();
+  // Очередь той же формы, что у прохода: собирает её buildQueue.
+  const queue = miner.buildQueue([{
+    id: "c1", name: "Team", linked: true, game: { id: "5", name: "Rust" },
+    drops: [{ id: "q1", name: "Door", benefits: ["Door"], required: 60, current: 5, channels: [{ login: "rusty" }] }],
+  }], { rusty: true });
+  store.local.side["2"].queue = queue;
+  const target = queue[queue.length - 1];
+  await side.watchSideDrop("2", target.id);
+  assert.equal(store.local.side["2"].watching.dropId, target.id);
+  await side.sideTick();
+  assert.equal(store.local.side["2"].preferDropId, target.id);
+});

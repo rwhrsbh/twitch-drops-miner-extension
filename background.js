@@ -406,7 +406,11 @@ const writers = {
     nudge();
     return next;
   },
-  watchSideDrop: (message) => watchSideDrop(String(message.account), String(message.id)),
+  watchSideDrop: async (message) => {
+    const next = await watchSideDrop(String(message.account), String(message.id));
+    runSide().catch(() => {});
+    return next;
+  },
   watchKickSideDrop: (message) => watchKickSideDrop(String(message.account), String(message.id)),
   setPointsEnabled: async (message) => {
     const next = await setPointsEnabled(message.enabled);
