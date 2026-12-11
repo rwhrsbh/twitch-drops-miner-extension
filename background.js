@@ -35,6 +35,7 @@ import {
 } from "./lib/miner.js";
 import { pointsTick, readPoints, replacePoints, setPointsChannels, setPointsEnabled } from "./lib/points.js";
 import { journalPrune } from "./lib/journal.js";
+import { bgAlarm, bgGranted, bgRevoked, bgStartup, bgWindowClosed, headless } from "./lib/bgmode.js";
 import { primeSide, readSide, sideTick, sideWatch, watchSideDrop } from "./lib/side.js";
 import { kickSideTick, readKickSide, watchKickSideDrop } from "./lib/kickside.js";
 import {
@@ -163,7 +164,9 @@ async function cycle() {
 // не стало), тот становится активным: как часто, решает lib/side.js.
 async function runSide() {
   const side = await sideTick().catch(() => ({}));
-  if (side.switchTo && !(await addPending())) {
+  // В фоне (окон нет) вкладку для integrity не открыть: смена аккаунта ради клейма ничего бы не дала.
+  // Минуты копятся дальше, клейм — когда браузер откроют.
+  if (side.switchTo && !(await addPending()) && !(await headless())) {
     // Ради каких дропов уводим браузер: при возврате по ним ставится блок (lib/home.js), даже если
     // майнер под этим аккаунтом не успел построить очередь.
     const { side: farms = {} } = await chrome.storage.local.get("side");
@@ -281,6 +284,7 @@ chrome.runtime.onInstalled.addListener(() => {
 });
 
 chrome.runtime.onStartup.addListener(() => {
+  bgStartup().catch(() => {});
   alarms();
   installKickRules().then(() => kickTick());
   serial(() => recover(hooks)).catch(() => {}).then(() => tick("startup"));
@@ -288,7 +292,10 @@ chrome.runtime.onStartup.addListener(() => {
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   journalPrune().catch(() => {});
-  if (alarm.name === "tick") cycle();
+  if (alarm.name === "tick") {
+    bgAlarm().catch(() => {});
+    cycle();
+  }
   // Между минутными проходами: ещё один заход на плейлист канала дропа, чтобы просмотр не прерывался.
   if (alarm.name === "watch") {
     watchNow();
@@ -329,6 +336,15 @@ function loginSeen(platform) {
 
 chrome.windows.onRemoved.addListener((windowId) => {
   serial(() => cancelAdd(windowId, hooks)).catch(() => {});
+  bgWindowClosed().catch(() => {});
+});
+
+// Тумблер «работать при закрытом браузере» выдаёт и снимает разрешение из попапа; здесь — отметки проверки.
+chrome.permissions?.onAdded?.addListener((change) => {
+  if (change?.permissions?.includes("background")) bgGranted().catch(() => {});
+});
+chrome.permissions?.onRemoved?.addListener((change) => {
+  if (change?.permissions?.includes("background")) bgRevoked().catch(() => {});
 });
 
 // Изменения из попапа читают состояние, правят и пишут обратно. Параллельно они затирали друг друга

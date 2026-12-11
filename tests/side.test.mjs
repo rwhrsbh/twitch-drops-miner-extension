@@ -846,3 +846,85 @@ test("twitch: отметка клика живёт один проход и не
   assert.equal(store.local.side["2"].clickedAt, undefined);
   assert.equal(store.local.side["2"].preferDropId, "open");
 });
+
+// Twitch для запасного пути: инвентарь с начатой кампанией и канал в эфире.
+function inventoryGql(inventory) {
+  const inner = globalThis.fetch;
+  const live = (login) => ({ data: { user: { login, id: "77", stream: { id: "s77" }, broadcastSettings: { game: { id: "g1", displayName: "Rust" } } } } });
+  globalThis.fetch = async (url, init = {}) => {
+    if (!String(url).includes("gql.twitch.tv")) return inner(url, init);
+    const payload = JSON.parse(init.body || "{}");
+    const json = (body) => new Response(JSON.stringify(body), { status: 200 });
+    if (Array.isArray(payload)) return json(payload.map((item) => (item.operationName === "VideoPlayerStreamInfoOverlayChannel" ? live(item.variables.channel) : { data: {} })));
+    if (payload.operationName === "Inventory") return json({ data: { currentUser: { inventory: inventory() } } });
+    if (payload.operationName === "VideoPlayerStreamInfoOverlayChannel") return json(live(payload.variables.channel));
+    return json({ data: {} });
+  };
+  return () => { globalThis.fetch = inner; };
+}
+
+const startedCampaign = () => ({
+  id: "c9", name: "Rust drops", status: "ACTIVE", endAt: new Date(Date.now() + 86400e3).toISOString(),
+  game: { id: "g1", displayName: "Rust", slug: "rust" }, self: { isAccountConnected: true },
+  allow: { isEnabled: true, channels: [{ id: "77", name: "rusty" }] },
+  timeBasedDrops: [{
+    id: "dx", name: "Skin", requiredMinutesWatched: 60, benefitEdges: [{ benefit: { id: "b1", name: "Skin" } }],
+    self: { currentMinutesWatched: 10, isClaimed: false },
+  }],
+});
+
+test("twitch: общего каталога нет — начатую кампанию аккаунт берёт из своего инвентаря", async () => {
+  await twitchReset();
+  miner.seedCatalog([], 0);
+  store.local.accounts.twitch.list[1].whitelist = ["g1"];
+  const restore = inventoryGql(() => ({ dropCampaignsInProgress: [startedCampaign()] }));
+  try {
+    await side.sideTick();
+    const slot = store.local.side["2"];
+    assert.notEqual(slot.phase, "waiting", "не стоит без основного майнера");
+    assert.ok(slot.queue.some((row) => row.id === "dx"), "дроп из инвентаря в очереди");
+    assert.equal(slot.watching?.login, "rusty");
+  } finally {
+    restore();
+  }
+});
+
+test("twitch: без каталога и без начатых кампаний — ждёт список", async () => {
+  await twitchReset();
+  miner.seedCatalog([], 0);
+  store.local.accounts.twitch.list[1].whitelist = ["g1"];
+  const restore = inventoryGql(() => ({ dropCampaignsInProgress: [] }));
+  try {
+    await side.sideTick();
+    assert.equal(store.local.side["2"].phase, "waiting");
+  } finally {
+    restore();
+  }
+});
+
+test("twitch: каталог переживает перезапуск фона и годится часами", async () => {
+  await twitchReset();
+  miner.seedCatalog([], 0);
+  store.local.accounts.twitch.list[1].whitelist = ["g1"];
+  store.local.sideCatalog = {
+    at: Date.now() - 2 * 60 * 60 * 1000,
+    campaigns: [{
+      id: "c1", name: "Rust drops", linked: true, game: { id: "g1", name: "Rust", slug: "rust", image: "" },
+      channels: [{ id: "77", login: "rusty" }],
+      drops: [{
+        id: "d1", name: "Skin", benefits: ["Skin"], benefitIds: [], required: 60, current: 0, claimed: false,
+        channels: [{ id: "77", login: "rusty" }], preconditionIds: [], campaignId: "c1", campaignName: "Rust drops",
+        game: { id: "g1", name: "Rust" },
+      }],
+    }],
+  };
+  const restore = inventoryGql(() => ({ dropCampaignsInProgress: [] }));
+  try {
+    await side.sideTick();
+    const slot = store.local.side["2"];
+    assert.notEqual(slot.phase, "waiting");
+    assert.ok(slot.queue.some((row) => row.id === "d1"), "очередь из сохранённого каталога");
+  } finally {
+    restore();
+  }
+});
