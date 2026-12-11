@@ -830,3 +830,19 @@ test("twitch: клик по дропу из настоящей очереди с
   await side.sideTick();
   assert.equal(store.local.side["2"].preferDropId, target.id);
 });
+
+test("twitch: отметка клика живёт один проход и не тянется дальше", async () => {
+  await twitchReset();
+  await side.sideTick();
+  store.local.side["2"].queue = [
+    { id: "open", name: "Open", required: 60, current: 5, channels: [{ login: "rusty", online: true }] },
+  ];
+  await side.watchSideDrop("2", "open");
+  assert.equal(store.local.side["2"].clicked, "Open");
+  assert.ok(store.local.side["2"].clickedAt);
+  // Первый проход после клика пишет его итог и снимает отметку: иначе итог писался бы каждую минуту.
+  await side.sideTick();
+  assert.equal(store.local.side["2"].clicked, undefined);
+  assert.equal(store.local.side["2"].clickedAt, undefined);
+  assert.equal(store.local.side["2"].preferDropId, "open");
+});

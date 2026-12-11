@@ -84,12 +84,15 @@ test("badge campaigns: a twitch.tv self link needs no external account", async (
   }
 });
 
+// Конец кампаний в фикстурах — всегда в будущем: зашитая дата протухала, и тесты падали сами по себе.
+const FAR_END = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+
 const rewardSummary = {
   id: "rc1",
   name: "GTAVI Launch Celebration",
   status: "ACTIVE",
   startsAt: "2026-11-18T11:00:00Z",
-  endsAt: "2026-12-01T07:59:59.999Z",
+  endsAt: FAR_END,
   externalURL: "https://twitch.tv/gta",
   rewards: [{ id: "r0", name: "Chest", thumbnailURL: "https://img/campaign.png" }],
 };
@@ -100,7 +103,7 @@ function rewardDetails(status = "IN_PROGRESS", minutes = 12, grantCount = 0) {
     name: "GTAVI Launch Celebration",
     status: "ACTIVE",
     startAt: "2026-11-18T11:00:00Z",
-    endAt: "2026-12-01T07:59:59.999Z",
+    endAt: FAR_END,
     game: null,
     rewardGroups: [
       {
@@ -231,7 +234,7 @@ test("reward chests: a single chest is done when Twitch says claimed, a repeatab
     name: "Chests",
     status: "ACTIVE",
     startAt: "2026-11-18T11:00:00Z",
-    endAt: "2026-12-01T07:59:59.999Z",
+    endAt: FAR_END,
     rewardGroups: groups,
   });
   const group = (id, repeatable, times, status, grantCount) => ({
@@ -385,4 +388,67 @@ test("integrity from a tab: an expired or almost expired token is not used", () 
   assert.equal(client.integrityAlive({ "integrity-expiration": String(now - 1) }, now), false, "протух");
   assert.equal(client.integrityAlive({ "integrity-expiration": String((now + 10 * 60e3) / 1000) }, now), true, "срок в секундах");
   assert.equal(client.integrityAlive({}, now), true, "срока нет — как раньше");
+});
+
+
+test("campaign details: after the first campaign the rest go in one batch; a failed batch falls back to one by one", async () => {
+  const saved = globalThis.fetch;
+  accepts = "id";
+  const campaign = (id) => ({
+    id, name: "C" + id, status: "ACTIVE", game: { id: "7", displayName: "Game" }, self: { isAccountConnected: true },
+    timeBasedDrops: [{ id: "d" + id, name: "Drop", requiredMinutesWatched: 60, benefitEdges: [] }],
+  });
+  const answer = (one) => ({ data: { user: { id: "42", dropCampaign: campaign(one.variables.dropID) } } });
+  let posts = [];
+  let batchFails = false;
+  globalThis.fetch = async (url, init = {}) => {
+    const body = JSON.parse(init.body);
+    posts.push(Array.isArray(body) ? body.length : 1);
+    if (Array.isArray(body)) {
+      if (batchFails) return new Response("oops", { status: 500 });
+      return new Response(JSON.stringify(body.map(answer)));
+    }
+    return new Response(JSON.stringify(answer(body)));
+  };
+  try {
+    const list = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }];
+    const hydrated = await client.hydrateCampaigns(auth, list);
+    assert.deepEqual(hydrated.map((item) => item.id), ["a", "b", "c", "d"]);
+    assert.deepEqual(posts, [1, 3], "первая одиночным, остальные одной пачкой");
+
+    posts = [];
+    batchFails = true;
+    const again = await client.hydrateCampaigns(auth, list);
+    assert.deepEqual(again.map((item) => item.id), ["a", "b", "c", "d"]);
+    assert.deepEqual(posts, [1, 3, 1, 1, 1], "пачка не прошла — добираем по одной");
+  } finally {
+    globalThis.fetch = saved;
+  }
+});
+
+test("reward campaigns: details of several campaigns come in one batch", async () => {
+  const saved = globalThis.fetch;
+  const ids = ["rcA", "rcB", "rcC"];
+  let batches = 0;
+  let singles = 0;
+  globalThis.fetch = async (url, init = {}) => {
+    const body = JSON.parse(init.body);
+    if (Array.isArray(body)) {
+      batches += 1;
+      return new Response(JSON.stringify(body.map((one) => ({ data: { dropsCampaign: { ...rewardDetails(), id: one.variables.id } } }))));
+    }
+    if (body.query?.includes("rewardCampaignsAvailableToUser")) {
+      return new Response(JSON.stringify({ data: { rewardCampaignsAvailableToUser: ids.map((id) => ({ ...rewardSummary, id })) } }));
+    }
+    if (body.query?.includes("RewardCampaignProgress")) singles += 1;
+    return new Response('{"data":{}}');
+  };
+  try {
+    const campaigns = await client.listCampaigns(auth);
+    assert.deepEqual(campaigns.map((item) => item.id), ids);
+    assert.equal(batches, 1);
+    assert.equal(singles, 0);
+  } finally {
+    globalThis.fetch = saved;
+  }
 });
