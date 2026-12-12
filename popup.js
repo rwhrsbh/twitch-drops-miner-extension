@@ -1370,7 +1370,7 @@ function gamesChips() {
     const rows = mine.list.length ? mine.list : [{ id: "", login: "" }];
     for (const item of rows) {
       const on = platform === gamesSide && (!item.id || item.id === targetId(platform));
-      chips.push(`<button class="acc-chip${on ? " on" : ""}" type="button" data-games-side="${platform}" data-id="${escapeHtml(item.id)}"><b>${platform === "twitch" ? "Twitch" : "Kick"}</b>${escapeHtml(item.login || "")}</button>`);
+      chips.push(`<button class="acc-chip${on ? " on" : ""}" type="button" data-games-side="${platform}" data-id="${escapeHtml(item.id)}"><b>${platform === "twitch" ? "Twitch" : "Kick"}</b>${escapeHtml(accountName(item))}</button>`);
     }
   }
   return `<div class="acc-cap">${escapeHtml(L("gamesEditWho"))}</div><div class="acc-row">${chips.join("")}</div>`;

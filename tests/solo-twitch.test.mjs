@@ -48,11 +48,18 @@ const drop = (id, name, required, current) => ({
 const rust = { id: "111", name: "Rust", slug: "rust" };
 const dota = { id: "222", name: "Dota 2", slug: "dota-2" };
 
+let listFails = false;
+let ownCampaigns = [];
+
 function clientMock() {
   return {
     CONNECT_URL: "https://twitch.tv/drops/campaigns",
     INVENTORY_URL: "https://twitch.tv/drops/inventory",
-    listCampaigns: async () => summaries,
+    listCampaigns: async () => {
+      if (listFails) throw new Error("failed integrity check");
+      return summaries;
+    },
+    inventoryCampaigns: async () => ownCampaigns,
     hydrateCampaigns: async (_auth, chosen) => chosen,
     applyInventory: async () => {},
     claimDrop: async (_auth, drop) => {
@@ -312,4 +319,40 @@ test("general drops: the first game has no streams — the miner moves on to the
   calls.length = 0;
   await miner.chooseTarget({ userId: "1", login: "me" }, campaigns, Date.now(), {});
   assert.ok(!calls.some((call) => call.slug === "payday-3"), "PAYDAY 3 пропущен до истечения паузы");
+});
+
+test("основной майнер: список кампаний без integrity не отдаётся — фармит по сохранённому каталогу и инвентарю", async (t) => {
+  summaries = [];
+  inventory = [];
+  streamGame = rust;
+  listFails = true;
+  ownCampaigns = [campaign("c1", rust, [drop("r1", "Skin", 60, 10)])];
+  try {
+    const miner = await boot(t, {});
+    store.local.state = { enabled: true, lang: "ru", whitelist: ["111"] };
+    const state = await miner.tick("test");
+    assert.equal(state.watching?.dropId, "r1", "фармит начатую кампанию из инвентаря");
+    assert.ok(state.log.some((line) => /catalogFallback/.test(line.text)), "в журнале объяснение");
+    // Каталог основного майнера в этом режиме не переписывается.
+    assert.equal(store.local.sideCatalog, undefined);
+  } finally {
+    listFails = false;
+    ownCampaigns = [];
+  }
+});
+
+test("основной майнер: без integrity и без сохранённого — прежняя ошибка", async (t) => {
+  summaries = [];
+  inventory = [];
+  listFails = true;
+  ownCampaigns = [];
+  try {
+    const miner = await boot(t, {});
+    store.local.state = { enabled: true, lang: "ru", whitelist: ["111"] };
+    const state = await miner.tick("test");
+    assert.equal(state.watching, null);
+    assert.equal(state.phase, "error");
+  } finally {
+    listFails = false;
+  }
 });
