@@ -277,7 +277,14 @@ chrome.tabs.onReplaced.addListener((addedId, removedId) => {
   replaceTab(addedId, removedId).catch(() => {});
 });
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener((details) => {
+  // До 1.14.2 автоматический выбор дропа ставил метку ручного клика (preferDropId), и она навсегда
+  // перебивала приоритет. Отличить её от настоящего клика нельзя, поэтому при обновлении сбрасываем.
+  if (details?.reason === "update") {
+    chrome.storage.local.get("state").then(({ state }) => (
+      state?.preferDropId ? chrome.storage.local.set({ state: { ...state, preferDropId: "" } }) : null
+    )).catch(() => {});
+  }
   alarms();
   installKickRules().then(() => kickTick());
   serial(() => recover(hooks)).catch(() => {}).then(() => tick("installed"));

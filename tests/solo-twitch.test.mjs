@@ -356,3 +356,67 @@ test("основной майнер: без integrity и без сохранён
     listFails = false;
   }
 });
+
+test("приоритет: игра из приоритета без списка каналов идёт раньше неприоритетной со списком", async (t) => {
+  const dotaStream = { login: "dotaguy", channelId: "5", broadcastId: "b5", viewers: 50, title: "", game: dota };
+  t.mock.module("../lib/client.js", { namedExports: {
+    ...clientMock(),
+    gameDirectory: async (_auth, slug) => (slug === "rust" ? [{ login: "alice", channelId: "1", broadcastId: "b1", viewers: 10, game: rust }] : []),
+    getStreams: async () => new Map([["dotaguy", dotaStream]]),
+    getStream: async (_auth, login) => (login === "dotaguy" ? dotaStream : { login, channelId: "1", broadcastId: "b1", viewers: 10, title: "", game: rust }),
+  } });
+  t.mock.module("../lib/accounts.js", { namedExports: { noteCampaignDone: async () => {} } });
+  store.local = { settings: {}, state: { enabled: true } };
+  const miner = await import(`../lib/miner.js?prio=${Date.now()}`);
+  const ward = { ...drop("ward", "Ward", 30, 20), channels: [{ id: "5", login: "dotaguy" }] };
+  const campaigns = [
+    campaign("rs", rust, [drop("skin", "Skin", 60, 0)]),
+    { ...campaign("dt", dota, [ward]), channels: [{ id: "5", login: "dotaguy" }] },
+  ];
+  const target = await miner.chooseTarget({ userId: "1", login: "me" }, campaigns, Date.now(), { priorityGames: ["111"] });
+  assert.equal(target.drop?.id, "skin", "игра из приоритета");
+  assert.equal(target.stream?.login, "alice");
+  const plain = await miner.chooseTarget({ userId: "1", login: "me" }, campaigns, Date.now(), {});
+  assert.equal(plain.drop?.id, "ward", "без приоритета — дроп с каналом, как раньше");
+});
+
+test("приоритет: автовыбор следующего дропа берёт игру из приоритета и не ставит метку клика", async (t) => {
+  t.mock.module("../lib/client.js", { namedExports: clientMock() });
+  t.mock.module("../lib/accounts.js", { namedExports: { noteCampaignDone: async () => {} } });
+  store.local = { settings: {}, state: { enabled: true } };
+  const miner = await import(`../lib/miner.js?auto=${Date.now()}`);
+  const row = (id, gameId, current) => ({ id, name: id, gameId, current, required: 60, claimed: false, channels: [{ login: id + "-ch", online: true }] });
+  const queue = [row("tft", "222", 31), row("rust", "111", 0)];
+  assert.equal(miner.onlineTarget(queue, "", ["111"]).drop.id, "rust", "приоритет важнее начатого");
+  assert.equal(miner.onlineTarget(queue, "").drop.id, "tft", "без приоритета — начатый");
+  const state = { preferDropId: "" };
+  miner.applyWatch(state, queue[0], "tft-ch", false);
+  assert.equal(state.preferDropId, "", "автовыбор не притворяется кликом");
+  assert.equal(state.stickDropId, "tft");
+  miner.applyWatch(state, queue[1], "rust-ch");
+  assert.equal(state.preferDropId, "rust", "клик ставит метку");
+});
+
+test("быстрый старт: очереди нет — майнит из сохранённого каталога, не дожидаясь полного прохода", async (t) => {
+  let listed = false;
+  const rustCh = { ...drop("r9", "Bolt", 120, 0), channels: [{ id: "7", login: "domerrust" }] };
+  t.mock.module("../lib/client.js", { namedExports: {
+    ...clientMock(),
+    // Полный проход висит: список кампаний не приходит.
+    listCampaigns: () => { listed = true; return new Promise(() => {}); },
+    inventoryCampaigns: async () => [],
+    getStreams: async () => new Map([["domerrust", { login: "domerrust", channelId: "7", broadcastId: "b7", viewers: 5, title: "", game: rust }]]),
+  } });
+  t.mock.module("../lib/accounts.js", { namedExports: { noteCampaignDone: async () => {} } });
+  store.local = {
+    settings: { autoAll: true },
+    state: { enabled: true, lang: "ru", whitelist: ["111"], queue: [] },
+    sideCatalog: { at: Date.now() - 86400e3, campaigns: [{ ...campaign("rc", rust, [rustCh]), channels: [{ id: "7", login: "domerrust" }] }] },
+  };
+  const miner = await import(`../lib/miner.js?seed=${Date.now()}`);
+  miner.tick("test");
+  for (let i = 0; i < 50 && !listed; i += 1) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(listed, "полный проход дошёл до списка кампаний");
+  assert.equal(store.local.state.watching?.login, "domerrust", "смотрит уже до полного прохода");
+  assert.equal(store.local.state.phase, "watching");
+});
