@@ -1219,3 +1219,9 @@ test("closing the add window when storage refuses writes still gives the previou
     assert.equal((await chrome.storage.local.get("accountAdd")).accountAdd, undefined);
   }
 });
+
+test("возврат домой: непривязанный готовый дроп браузер не держит", async () => {
+  const home = await import("../lib/home.js");
+  const row = (id, linked) => ({ id, name: id, required: 60, current: 60, claimed: false, campaignId: "c", linked });
+  assert.deepEqual(home.readyIds({ queue: [row("a", false), row("b", true), row("c", undefined)] }), ["b", "c"]);
+});

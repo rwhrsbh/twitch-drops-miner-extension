@@ -880,6 +880,26 @@ footer button:disabled { opacity: 0.4; cursor: default; }
   background: rgba(255, 159, 10, 0.12);
   color: var(--text);
 }
+/* Небольшая кнопка в строке настроек: как кнопки подвала, только ниже. */
+.row-text .soft-btn {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 6px;
+  height: 26px;
+  border: 0;
+  border-radius: 8px;
+  padding: 0 10px;
+  background: var(--card-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  transition: background 0.15s ease;
+}
+.row-text .soft-btn:hover { background: #36363b; }
+
 .status.note .link-btn {
   border: 0;
   padding: 0;

@@ -928,3 +928,78 @@ test("twitch: каталог переживает перезапуск фона 
     restore();
   }
 });
+
+test("twitch: непривязанная у этого аккаунта кампания из приоритета фармится, но не клеймится и браузер не просит", async () => {
+  await twitchReset();
+  store.local.accounts.twitch.list[1].whitelist = ["g1"];
+  const claimsSeen = [];
+  // В каталоге (от основного аккаунта) кампания привязана, а у этого аккаунта — нет.
+  miner.seedCatalog([{
+    id: "c1", name: "Rust drops", linked: true, game: { id: "g1", name: "Rust", slug: "rust", image: "" }, channels: [],
+    drops: [{
+      id: "d1", name: "Bolt", benefits: ["Bolt"], benefitIds: [], required: 60, current: 0, claimed: false,
+      channels: [], preconditionIds: [], campaignId: "c1", campaignName: "Rust drops", game: { id: "g1", name: "Rust" },
+    }],
+  }]);
+  const inner = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    if (!String(url).includes("gql.twitch.tv")) return inner(url, init);
+    const payload = JSON.parse(init.body || "{}");
+    const operation = (Array.isArray(payload) ? payload[0] : payload)?.operationName;
+    const json = (body) => new Response(JSON.stringify(body), { status: 200 });
+    if (operation === "Inventory") {
+      return json({ data: { currentUser: { inventory: { dropCampaignsInProgress: [{
+        id: "c1", self: { isAccountConnected: false }, accountLinkURL: "https://twitch.facepunch.com/connect",
+        timeBasedDrops: [{ id: "d1", self: { currentMinutesWatched: 60, dropInstanceID: "inst-d1", isClaimed: false } }],
+      }] } } } });
+    }
+    if (/Claim/i.test(operation || "")) { claimsSeen.push(operation); return json({ data: { claimDropRewards: { status: "ELIGIBLE_FOR_ALL" } } }); }
+    return json({ data: {} });
+  };
+  try {
+    const result = await side.sideTick();
+    assert.deepEqual(claimsSeen, [], "клейм непривязанного не отправляется");
+    assert.deepEqual(result, {}, "браузер ради него не просим");
+    assert.deepEqual(store.local.side["2"].needIds || [], []);
+  } finally {
+    globalThis.fetch = inner;
+  }
+});
+
+test("twitch: ложная отметка клейма непривязанного дропа и запись в истории стираются", async () => {
+  await twitchReset();
+  store.local.accounts.twitch.list[1].whitelist = ["g1"];
+  store.local.claimedDrops = { "2:d1": Date.now() - 60000, "2:keep": Date.now() };
+  store.local.history = [
+    { at: 1, kind: "drop", platform: "twitch", account: "bob", name: "Bolt", game: "Rust" },
+    { at: 2, kind: "drop", platform: "twitch", account: "alice", name: "Bolt", game: "Rust" },
+  ];
+  miner.seedCatalog([{
+    id: "c1", name: "Rust drops", linked: true, game: { id: "g1", name: "Rust", slug: "rust", image: "" }, channels: [],
+    drops: [{
+      id: "d1", name: "Bolt", benefits: ["Bolt"], benefitIds: [], required: 60, current: 0, claimed: false,
+      channels: [], preconditionIds: [], campaignId: "c1", campaignName: "Rust drops", game: { id: "g1", name: "Rust" },
+    }],
+  }]);
+  const inner = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    if (!String(url).includes("gql.twitch.tv")) return inner(url, init);
+    const payload = JSON.parse(init.body || "{}");
+    const operation = (Array.isArray(payload) ? payload[0] : payload)?.operationName;
+    const json = (body) => new Response(JSON.stringify(body), { status: 200 });
+    if (operation === "Inventory") {
+      return json({ data: { currentUser: { inventory: { dropCampaignsInProgress: [{
+        id: "c1", self: { isAccountConnected: false }, accountLinkURL: "https://twitch.facepunch.com/connect",
+        timeBasedDrops: [{ id: "d1", self: { currentMinutesWatched: 60, dropInstanceID: "inst-d1", isClaimed: false } }],
+      }] } } } });
+    }
+    return json({ data: {} });
+  };
+  try {
+    await side.sideTick();
+    assert.deepEqual(Object.keys(store.local.claimedDrops), ["2:keep"], "ложная отметка стёрта, чужая цела");
+    assert.deepEqual(store.local.history.map((entry) => entry.account), ["alice"], "запись bob про Bolt убрана");
+  } finally {
+    globalThis.fetch = inner;
+  }
+});

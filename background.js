@@ -142,9 +142,13 @@ async function cycle() {
   pointsTick();
   // Какие игры выбраны у остальных аккаунтов: основной майнер добавит их кампании в каталог.
   await primeSide().catch(() => {});
+  // Остальные аккаунты не ждут проход основного майнера: каталог кампаний сохранён (lib/miner.js), а проход
+  // основного после смены аккаунта долгий (все кампании, клеймы через вкладку). Раньше всё это время
+  // прежний основной аккаунт пропадал из попапа и не фармил.
+  const sideRun = runSide().catch(() => {});
   tick("alarm").then(async (state) => {
     await rotate("twitch", state, hooks);
-    await runSide();
+    await sideRun;
     // Аккаунт, ради которого уводили браузер, больше не нужен: возвращаем аккаунт браузера.
     await returnHome("twitch");
   }).catch(() => {});
@@ -284,6 +288,10 @@ chrome.runtime.onInstalled.addListener((details) => {
     chrome.storage.local.get("state").then(({ state }) => (
       state?.preferDropId ? chrome.storage.local.set({ state: { ...state, preferDropId: "" } }) : null
     )).catch(() => {});
+    // До 1.14.3 браузер уводили ради непривязанных дропов (их не забрать), и при возврате они попадали в
+    // блок на сутки. После привязки блок не дал бы вернуться за ними. Сбрасываем один раз.
+    const [major, minor, patch] = String(details.previousVersion || "0.0.0").split(".").map(Number);
+    if (major === 1 && (minor < 14 || (minor === 14 && patch < 3))) chrome.storage.local.remove("homeBlock").catch(() => {});
   }
   alarms();
   installKickRules().then(() => kickTick());

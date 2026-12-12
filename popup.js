@@ -1,7 +1,6 @@
 import { FEATURES } from "./lib/constants.js";
 import { SIDE_NOTES, resolveLang, show, t } from "./lib/i18n.js";
 import { journalPage } from "./lib/journal.js";
-import { bgStatus } from "./lib/bgmode.js";
 
 const $ = (id) => document.getElementById(id);
 let wantedLang = "";
@@ -1162,27 +1161,16 @@ const BG_PERMISSION = { permissions: ["background"] };
 let bgNote = "";
 
 async function paintBg() {
-  const [allowed, stored] = await Promise.all([
-    chrome.permissions.contains(BG_PERMISSION).catch(() => false),
-    chrome.storage.local.get("bgMode"),
-  ]);
-  const state = stored.bgMode || {};
-  const status = bgStatus(allowed, state);
+  const allowed = await chrome.permissions.contains(BG_PERMISSION).catch(() => false);
   $("bg-label").textContent = L("bgTitle");
   $("bg-hint").textContent = L("bgHint");
   $("bg-mode").setAttribute("aria-pressed", allowed ? "true" : "false");
-  const locale = resolveLang(latest?.lang) === "en" ? "en-US" : "ru-RU";
-  const when = state.aliveAt
-    ? new Date(state.aliveAt).toLocaleString(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
-    : "";
-  const text = bgNote || (status === "failed" ? L("bgFailed")
-    : status === "works" ? L("bgWorks", { time: when })
-      : status === "waiting" ? L("bgWaiting") : "");
-  $("bg-status").textContent = text;
-  $("bg-status").classList.toggle("hidden", !text);
-  $("bg-status").classList.toggle("bad", status === "failed" || Boolean(bgNote));
+  // Настройку браузера расширение прочитать не может, а угадывать по закрытиям ненадёжно:
+  // просто всегда напоминаем, что её надо включить.
+  $("bg-status").textContent = bgNote || L("bgCheck");
+  $("bg-status").classList.remove("hidden");
+  $("bg-status").classList.toggle("bad", Boolean(bgNote));
   $("bg-open").textContent = L("bgOpenSettings");
-  $("bg-open").classList.toggle("hidden", status !== "failed");
 }
 
 $("bg-mode").addEventListener("click", async () => {
@@ -1203,7 +1191,6 @@ $("bg-open").addEventListener("click", () => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes.bgMode && !$("settings").classList.contains("hidden")) paintBg();
 });
 
 async function saveSettings(patch) {
