@@ -17,7 +17,7 @@ function phaseLink(phase) {
 }
 
 let latest = null;
-let settings = { autoAll: false, autoRewardChoice: false, blacklist: [] };
+let settings = { autoAll: false, autoRewardChoice: false, farmUnlinked: false, blacklist: [] };
 let blackFilter = "";
 let filterText = "";
 
@@ -1119,11 +1119,44 @@ function renderKickQueue(state) {
     + kickBucket(L("regular"), sorted.filter((row) => !row.channels.length), state, false);
 }
 
+// Чей чёрный список открыт: "twitch:<id>" или "kick:<id>"; пусто — активный аккаунт Twitch.
+let blackTarget = "";
+
+function blackAccount() {
+  const [platform, id] = blackTarget.split(":");
+  const found = platform ? side(platform).list.find((item) => item.id === id) : null;
+  if (found) return { platform, account: found };
+  for (const each of ["twitch", "kick"]) {
+    const mine = side(each);
+    const account = mine.list.find((item) => item.id === mine.active) || mine.list[0];
+    if (account) return { platform: each, account };
+  }
+  return { platform: "twitch", account: null };
+}
+
+// Свой список аккаунта, а без него — общий (так было до 1.14.5).
+function blackList() {
+  const { account } = blackAccount();
+  return Array.isArray(account?.blacklist) ? account.blacklist : settings.blacklist;
+}
+
+function blackChips() {
+  const { platform: on, account: current } = blackAccount();
+  const chips = [];
+  for (const platform of ["twitch", "kick"]) {
+    for (const item of side(platform).list) {
+      const pressed = platform === on && item.id === current?.id;
+      chips.push(`<button class="acc-chip${pressed ? " on" : ""}" type="button" data-black-acc="${platform}:${escapeHtml(item.id)}"><b>${platform === "twitch" ? "Twitch" : "Kick"}</b>${escapeHtml(accountName(item))}</button>`);
+    }
+  }
+  return chips.length > 1 ? `<div class="acc-cap">${escapeHtml(L("gamesEditWho"))}</div><div class="acc-row">${chips.join("")}</div>` : "";
+}
+
 function blackNames() {
   const names = new Map();
   for (const game of latest?.games || []) if (game.name) names.set(game.name.toLowerCase(), game.name);
   for (const row of kickState?.queue || []) if (row.game) names.set(row.game.toLowerCase(), row.game);
-  for (const name of settings.blacklist) names.set(name.toLowerCase(), name);
+  for (const name of blackList()) names.set(name.toLowerCase(), name);
   return [...names.values()].sort((a, b) => a.localeCompare(b));
 }
 
@@ -1138,11 +1171,15 @@ function renderSettings() {
   $("reward-choice-label").textContent = L("rewardChoiceTitle");
   $("reward-choice-hint").textContent = L("rewardChoiceHint");
   $("reward-choice").setAttribute("aria-pressed", settings.autoRewardChoice ? "true" : "false");
+  $("unlinked-label").textContent = L("unlinkedTitle");
+  $("unlinked-hint").textContent = L("unlinkedHint");
+  $("unlinked").setAttribute("aria-pressed", settings.farmUnlinked ? "true" : "false");
   $("black-title").textContent = L("blackTitle");
   $("black-hint").textContent = L("blackHint");
   $("black").classList.toggle("dim", !settings.autoAll);
   $("black-filter").placeholder = L("blackPlaceholder");
-  const blocked = new Set(settings.blacklist.map((name) => name.toLowerCase()));
+  setHtml($("black-accounts"), blackChips());
+  const blocked = new Set(blackList().map((name) => name.toLowerCase()));
   $("black-count").textContent = blocked.size ? String(blocked.size) : "";
   const query = blackFilter.trim().toLowerCase();
   const pool = blackNames().filter((name) => (query ? name.toLowerCase().includes(query) : blocked.has(name.toLowerCase())));
@@ -1212,6 +1249,7 @@ $("gear").addEventListener("click", () => {
 $("auto").addEventListener("click", () => saveSettings({ autoAll: !settings.autoAll }));
 
 $("reward-choice").addEventListener("click", () => saveSettings({ autoRewardChoice: !settings.autoRewardChoice }));
+$("unlinked").addEventListener("click", () => saveSettings({ farmUnlinked: !settings.farmUnlinked }));
 
 $("black-filter").addEventListener("input", (event) => {
   blackFilter = event.target.value;
@@ -1223,10 +1261,25 @@ $("black-filter").addEventListener("input", (event) => {
 $("black-list").addEventListener("change", (event) => {
   const box = event.target.closest("input[data-black]");
   if (!box) return;
-  const list = new Set(settings.blacklist);
+  const list = new Set(blackList());
   if (box.checked) list.add(box.dataset.black);
   else for (const name of list) if (name.toLowerCase() === box.dataset.black.toLowerCase()) list.delete(name);
-  saveSettings({ blacklist: [...list] });
+  const { platform, account } = blackAccount();
+  // Аккаунтов ещё нет — общий список, как раньше.
+  if (!account) {
+    saveSettings({ blacklist: [...list] });
+    return;
+  }
+  account.blacklist = [...list];
+  renderSettings();
+  send({ type: "setAccountSelection", platform, id: account.id, patch: { blacklist: [...list] } }).then(last(applyAccounts));
+});
+
+$("black-accounts").addEventListener("click", (event) => {
+  const chip = event.target.closest("[data-black-acc]");
+  if (!chip) return;
+  blackTarget = chip.dataset.blackAcc;
+  renderSettings();
 });
 
 function renderKick(state) {
@@ -1620,6 +1673,8 @@ function applyAccounts(next) {
   if ("adding" in next) addingNow = next.adding || "";
   accounts = next;
   renderExtras();
+  // Чипы и список чёрного списка зависят от аккаунтов.
+  renderSettings();
   if (latest) render(latest);
   else paintAccount();
 }
@@ -1748,6 +1803,7 @@ function renderExtras() {
 function publicSide(raw) {
   const list = (raw?.list || []).map((item) => ({
     id: item.id, login: item.login, whitelist: item.whitelist || [], picked: item.picked || [], points: item.points || [], wishes: item.wishes || [],
+    blacklist: Array.isArray(item.blacklist) ? item.blacklist : null,
     expired: Boolean(item.expired),
   }));
   const home = raw?.home || "";

@@ -47,6 +47,10 @@
           <button id="reward-choice" class="switch" type="button" aria-pressed="false" aria-label="Reward choice"><span class="knob"></span></button>
         </div>
         <div class="row">
+          <div class="row-text"><strong id="unlinked-label"></strong><small id="unlinked-hint"></small></div>
+          <button id="unlinked" class="switch" type="button" aria-pressed="false" aria-label="Unlinked campaigns"><span class="knob"></span></button>
+        </div>
+        <div class="row">
           <div class="row-text"><strong id="bg-label"></strong><small id="bg-hint"></small><small id="bg-status"></small><button id="bg-open" type="button" class="soft-btn"></button></div>
           <button id="bg-mode" class="switch" type="button" aria-pressed="false" aria-label="Background"><span class="knob"></span></button>
         </div>
@@ -103,6 +107,7 @@
     <section id="black" class="sheet">
       <div class="sheet-head"><h2 id="black-title"></h2><span id="black-count"></span></div>
       <p id="black-hint" class="hint"></p>
+      <div id="black-accounts"></div>
       <div class="picker">
         <label class="search"><input id="black-filter" type="search" autocomplete="off"></label>
         <div id="black-list"></div>

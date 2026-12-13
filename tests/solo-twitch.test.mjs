@@ -433,8 +433,23 @@ test("непривязанное — последний круг: привяза
   const miner = await import(`../lib/miner.js?unlinked=${Date.now()}`);
   const unlinked = { ...campaign("dt", dota, [{ ...drop("ward", "Ward", 60, 50), channels: [{ id: "5", login: "dotaguy" }] }]), linked: false };
   const linked = campaign("rs", rust, [{ ...drop("skin", "Skin", 60, 0), channels: [{ id: "7", login: "rustguy" }] }]);
-  const both = await miner.chooseTarget({ userId: "1", login: "me" }, [unlinked, linked], Date.now(), {});
+  const both = await miner.chooseTarget({ userId: "1", login: "me" }, [unlinked, linked], Date.now(), { unlinked: true });
   assert.equal(both.drop?.id, "skin", "привязанное важнее, хоть у непривязанного прогресс больше");
-  const alone = await miner.chooseTarget({ userId: "1", login: "me" }, [unlinked], Date.now(), {});
+  const alone = await miner.chooseTarget({ userId: "1", login: "me" }, [unlinked], Date.now(), { unlinked: true });
   assert.equal(alone.drop?.id, "ward", "привязанного нет — смотрим непривязанное");
+  const off = await miner.chooseTarget({ userId: "1", login: "me" }, [unlinked], Date.now(), {});
+  assert.equal(off.drop, undefined, "настройка выключена — непривязанное не смотрим");
+});
+
+test("чёрный список свой у аккаунта, без своего — общий", async () => {
+  store.local = {
+    settings: { autoAll: true, blacklist: ["Rust"] },
+    accounts: { twitch: { active: "1", list: [{ id: "1", blacklist: ["Dota 2"] }, { id: "2" }] } },
+  };
+  const lib = await import(`../lib/settings.js?black=${Date.now()}`);
+  assert.deepEqual((await lib.readSettingsFor("twitch")).blacklist, ["Dota 2"], "активный аккаунт — свой список");
+  assert.deepEqual((await lib.readSettingsFor("kick")).blacklist, ["Rust"], "аккаунтов Kick нет — общий список");
+  const common = await lib.readSettings();
+  assert.deepEqual(lib.forAccount(common, { id: "2" }).blacklist, ["Rust"], "без своего списка — общий");
+  assert.deepEqual(lib.forAccount(common, { id: "3", blacklist: [] }).blacklist, [], "пустой свой список ничего не блокирует");
 });

@@ -74,6 +74,11 @@ const hooks = {
   },
   // Пользователь поменял выбор у активного аккаунта.
   async select(platform, _account, patch) {
+    // Чёрный список активного аккаунта: майнеры перечитают его сами, проходы не ждём (как для picked ниже).
+    if (Array.isArray(patch.blacklist)) {
+      if (platform === "twitch") settingsChanged().catch(() => {});
+      else kickTick().catch(() => {});
+    }
     if (platform === "twitch") {
       if (Array.isArray(patch.wishes)) await writeSettings({ wishes: patch.wishes });
       if (Array.isArray(patch.whitelist)) await setWhitelist(patch.whitelist);
