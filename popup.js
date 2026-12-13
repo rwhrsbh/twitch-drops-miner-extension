@@ -1121,6 +1121,7 @@ function renderKickQueue(state) {
 
 // Чей чёрный список открыт: "twitch:<id>" или "kick:<id>"; пусто — активный аккаунт Twitch.
 let blackTarget = "";
+let blackEdit = 0;
 
 function blackAccount() {
   const [platform, id] = blackTarget.split(":");
@@ -1272,7 +1273,10 @@ $("black-list").addEventListener("change", (event) => {
   }
   account.blacklist = [...list];
   renderSettings();
-  send({ type: "setAccountSelection", platform, id: account.id, patch: { blacklist: [...list] } }).then(last(applyAccounts));
+  // Ответ только на последний клик: более ранний вернул бы снятую галочку.
+  const mark = ++blackEdit;
+  send({ type: "setAccountSelection", platform, id: account.id, patch: { blacklist: [...list] } })
+    .then((next) => { if (mark === blackEdit) applyAccounts(next); });
 });
 
 $("black-accounts").addEventListener("click", (event) => {
