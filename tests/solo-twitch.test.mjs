@@ -420,3 +420,21 @@ test("быстрый старт: очереди нет — майнит из с�
   assert.equal(store.local.state.watching?.login, "domerrust", "смотрит уже до полного прохода");
   assert.equal(store.local.state.phase, "watching");
 });
+
+test("непривязанное — последний круг: привязанное в эфире важнее, а без него смотрим непривязанное", async (t) => {
+  const live = (login, game) => ({ login, channelId: login, broadcastId: "b-" + login, viewers: 5, title: "", game });
+  t.mock.module("../lib/client.js", { namedExports: {
+    ...clientMock(),
+    getStreams: async () => new Map([["dotaguy", live("dotaguy", dota)], ["rustguy", live("rustguy", rust)]]),
+    getStream: async (_auth, login) => live(login, login === "dotaguy" ? dota : rust),
+  } });
+  t.mock.module("../lib/accounts.js", { namedExports: { noteCampaignDone: async () => {} } });
+  store.local = { settings: {}, state: { enabled: true } };
+  const miner = await import(`../lib/miner.js?unlinked=${Date.now()}`);
+  const unlinked = { ...campaign("dt", dota, [{ ...drop("ward", "Ward", 60, 50), channels: [{ id: "5", login: "dotaguy" }] }]), linked: false };
+  const linked = campaign("rs", rust, [{ ...drop("skin", "Skin", 60, 0), channels: [{ id: "7", login: "rustguy" }] }]);
+  const both = await miner.chooseTarget({ userId: "1", login: "me" }, [unlinked, linked], Date.now(), {});
+  assert.equal(both.drop?.id, "skin", "привязанное важнее, хоть у непривязанного прогресс больше");
+  const alone = await miner.chooseTarget({ userId: "1", login: "me" }, [unlinked], Date.now(), {});
+  assert.equal(alone.drop?.id, "ward", "привязанного нет — смотрим непривязанное");
+});
