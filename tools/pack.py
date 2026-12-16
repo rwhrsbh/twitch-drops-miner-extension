@@ -8,7 +8,9 @@ import os
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FILES = ["manifest.json", "background.js", "popup.html", "popup.css", "popup.js", "integrity-hook.js", "kick-hook.js"]
+FILES = ["manifest.json", "background.js", "popup.html", "popup.css", "popup.js", "integrity-hook.js", "kick-hook.js",
+         # MIT требует класть тексты лицензий во все копии, архив стора тоже.
+         "LICENSE", "THIRD_PARTY_NOTICES.md"]
 FOLDERS = ["lib", "icons", "_locales"]
 
 

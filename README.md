@@ -110,3 +110,7 @@ Chrome 153 and newer may ignore `--load-extension`. Edge still loads an unpacked
 ## Chrome Web Store text
 
 Short name and description for the store listing live in `_locales/en` and `_locales/ru`, so Chrome shows the English or Russian version from the browser language. Longer text you can paste into the store dashboard is in `store/listing-en.txt` and `store/listing-ru.txt`.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Based in part on [TwitchDropsMiner](https://github.com/DevilXD/TwitchDropsMiner), [kickautodrops](https://github.com/PBA4EVSKY/kickautodrops) and [GrubDrops](https://github.com/JourneyDocker/GrubDrops); their licenses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
