@@ -298,30 +298,34 @@ test("disabled -> idle, no socket", async () => {
   assert.equal(s.phase, "idle");
 });
 
-test("WS failure: no tab, socket is recreated on the next pass; old fallback tab closed", async () => {
+test("WS failure -> pinned muted fallback tab, closed when WS healthy", async () => {
   await resetAsync();
-  store.session.kickTabId = 7;     // вкладка, открытая версией до 1.14.8
   await kick.kickTick();
-  assert.deepEqual(tabs.removed, [7]);
   sockets[0].onerror();            // сокет упал, не открывшись
-  sockets[0].onclose();
-  await kick.kickTick();
-  assert.equal(tabs.created.length, 0);
-  assert.equal(sockets.length, 2, "новый сокет вместо вкладки");
+  await kick.kickTick();           // рестарт + вкладка
+  assert.equal(tabs.created.length, 1);
+  assert.equal(tabs.created[0].pinned, true);
+  assert.equal(tabs.created[0].active, false);
+  assert.match(tabs.created[0].url, /kick\.com\/streamer/);
+  const second = sockets.at(-1);
+  second.readyState = 1; second.onopen();
+  await kick.kickTick();           // сокет живой -> вкладка закрыта
+  assert.deepEqual(tabs.removed, [7]);
   kick.stopWatch();
 });
 
-test("API 403 opens no tab; 401 -> need-login", async () => {
+test("API 403 while watching keeps tab; 401 -> need-login and closes tab", async () => {
   await resetAsync();
   await kick.kickTick();
   net["viewer/v1/token"] = { status: 403, body: {} };
+  // Сайт шлёт тот же токен: обновлять нечего, остаёмся на запасной вкладке.
   globalThis.__hookToken = "e1393935a959b4020a4491574f6490129f678acdaa92760471263db43487f823";
   await kick.kickTick();
-  assert.equal(tabs.created.length, 0);
+  assert.equal(tabs.created.filter((tab) => /streamer/.test(tab.url)).length, 1);
   net["viewer/v1/token"] = { status: 401, body: {} };
   const s = await kick.kickTick();
   assert.equal(s.phase, "need-login");
-  assert.equal(tabs.created.length, 0);
+  assert.ok(tabs.removed.includes(7));
 });
 
 test("disabling mid-tick is not overwritten by stale state", async () => {
@@ -505,7 +509,7 @@ test("channel that switched category is dropped and another is picked", async ()
   kick.stopWatch();
 });
 
-test("stall guard: no progress for 8 min -> other channel, every time; never a tab", async () => {
+test("stall guard: no progress for 8 min -> other channel; still stuck -> player tab; progress -> tab closed", async () => {
   await resetAsync();
   const realNow = Date.now;
   let shift = 0;
@@ -528,10 +532,11 @@ test("stall guard: no progress for 8 min -> other channel, every time; never a t
     assert.equal(tabs.created.length, 0);
     shift += 9 * 60 * 1000;
     s = await kick.kickTick(); open();
-    assert.equal(s.watching.login, "one");                 // опять стоит: снова другой канал, не вкладка
-    assert.equal(tabs.created.length, 0);
+    assert.equal(s.watching.via, "tab");                   // опять стоит: вкладка с плеером
+    assert.equal(tabs.created.length, 1);
     net["drops/progress"] = { data: [{ id: "c1", rewards: [{ id: "r1", progress: 0.9, claimed: false }] }] };
     s = await kick.kickTick();
+    assert.ok(tabs.removed.includes(7));                   // минуты пошли: вкладку закрыли
     assert.equal(s.stall.strikes, 0);
   } finally {
     Date.now = realNow;
