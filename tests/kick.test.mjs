@@ -392,13 +392,39 @@ test("auto mode: picked game goes first, others follow, blacklist wins", async (
   kick.stopWatch();
 });
 
-test("unlinked campaign is not farmed, flagged not-linked", async () => {
+test("connect_url alone does not mean unlinked: the campaign is farmed", async () => {
   await resetAsync();
   net["drops/campaigns"] = { data: [campaign({ connect_url: "https://link.me" })] };
   const s = await kick.kickTick();
+  assert.equal(s.phase, "watching");
+  assert.equal(s.queue[0].linked, true);
+  assert.equal(s.queue[0].connectUrl, "https://link.me");
+  kick.stopWatch();
+});
+
+test("claim refused with connect_url: not-linked, no watching, claim retried after 30 min", async () => {
+  await resetAsync();
+  net["drops/campaigns"] = { data: [campaign({ connect_url: "https://link.me" })] };
+  net["drops/progress"] = { data: [{ id: "c1", rewards: [{ id: "r1", progress: 1, claimed: false }] }] };
+  net["drops/claim"] = { status: 400, body: { data: { type: "INVALID_CLAIM", connect_url: "https://kick.facepunch.com" } } };
+  let s = await kick.kickTick();
   assert.equal(s.phase, "not-linked");
-  assert.equal(s.linkUrl, "https://link.me");
+  assert.equal(s.linkUrl, "https://kick.facepunch.com");
+  assert.equal(s.queue[0].linked, false);
   assert.equal(sockets.length, 0);
+  assert.equal(calls.filter((c) => c.url.includes("drops/claim")).length, 1);
+  await settle();
+  s = await kick.kickTick();
+  assert.equal(calls.filter((c) => c.url.includes("drops/claim")).length, 1, "в течение 30 минут claim не повторяем");
+  // Время вышло: пробуем снова, привязку сделали — забрали.
+  const blocks = store.local.kickLinkBlocks;
+  for (const key of Object.keys(blocks)) for (const id of Object.keys(blocks[key])) blocks[key][id].until = Date.now() - 1;
+  net["drops/claim"] = { message: "Success" };
+  await settle();
+  s = await kick.kickTick();
+  assert.equal(calls.filter((c) => c.url.includes("drops/claim")).length, 2);
+  assert.equal(s.queue[0].linked, true);
+  kick.stopWatch();
 });
 
 test("images: reward from ext.kick.com, campaign art from category", async () => {
@@ -516,4 +542,18 @@ test("stall guard: no progress for 8 min -> other channel; still stuck -> player
     Date.now = realNow;
     kick.stopWatch();
   }
+});
+
+test("watch event carries vod_id and uses Kick's interval", async () => {
+  await resetAsync();
+  net["channels/streamer/info"] = { livestream: { id: 99, vod_id: "vod-1" } };
+  net["settings/global"] = { events: { "tracking.user.watch.livestream": { interval: 120 } } };
+  const socket = await import("../lib/kicksocket.js");
+  socket.learnVod("streamer", 99);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(socket.watchMessage(5, 99).data.message,
+    { name: "tracking.user.watch.livestream", channel_id: 5, livestream_id: 99, vod_id: "vod-1" });
+  socket.watchEvery();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(socket.watchEvery(), 120000);
 });
