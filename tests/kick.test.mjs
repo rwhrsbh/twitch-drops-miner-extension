@@ -557,3 +557,21 @@ test("watch event carries vod_id and uses Kick's interval", async () => {
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(socket.watchEvery(), 120000);
 });
+
+test("priority game preempts a running exclusive drop of another game", async () => {
+  await resetAsync();
+  net["drops/campaigns"] = { data: [
+    campaign({ id: "cx", name: "Navi", category: { id: 1, name: "Special Events" }, channels: [{ slug: "ex" }],
+      rewards: [{ id: "x1", name: "Lambo", required_units: 1800, progress: 0.1, claimed: false }] }),
+    campaign({ id: "c1", category: { id: 13, name: "Rust" } }),
+  ] };
+  net["api/v2/channels/ex"] = { id: 3, livestream: { id: 33, categories: [{ id: 1 }] } };
+  let s = await kick.kickTick();
+  sockets.at(-1).readyState = 1; sockets.at(-1).onopen();
+  assert.equal(s.watching.game, "Special Events");
+  store.local.settings = { ...store.local.settings, picked: ["Rust"] };
+  await settle();
+  s = await kick.kickTick();
+  assert.equal(s.watching.game, "Rust", "приоритетная игра вытесняет эксклюзивный дроп");
+  kick.stopWatch();
+});
